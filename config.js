@@ -62,21 +62,21 @@ window.VV_CONFIG = {
     lockoutSeconds: 60,
   },
 
-  // Optional pre-configured cloud endpoints (can also be pasted inside Settings → Cloud & Backup).
-  // Leave blank to run safely with local offline storage until connected.
+  // Pre-configured cloud endpoints (both are safe as public client identifiers:
+  // Firebase is protected by firestore.rules; Google Sheets verifies TEAM_PIN server-side).
   firebase: {
-    apiKey: "",
-    authDomain: "",
-    projectId: "",
-    storageBucket: "",
-    messagingSenderId: "",
-    appId: "",
-    // Shared auth email used with Firebase Email/Password auth if enabled (optional)
+    apiKey: "AIzaSyCbrqeHshfNVmr-cp6Ii_n_6R2uYZrW2yU",
+    authDomain: "christmass-edcb8.firebaseapp.com",
+    projectId: "christmass-edcb8",
+    storageBucket: "christmass-edcb8.firebasestorage.app",
+    messagingSenderId: "217695159419",
+    appId: "1:217695159419:web:1193c7a39fc59add1d8ede",
+    measurementId: "G-433GEM55ST",
     sharedEmail: "",
   },
 
   googleSheets: {
     // Deployed Google Apps Script Web App URL (see apps-script/Code.gs)
-    webAppUrl: "",
+    webAppUrl: "https://script.google.com/macros/s/AKfycbwQA9j8LFlQz9t-0oj2o8XWpunhZe2y5tf6bsA7TFbdMZsylNVO0uX0DO-XIMFkUBS00Q/exec",
   },
 };
