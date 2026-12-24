@@ -149,9 +149,12 @@
           (snap) => {
             const list = [];
             snap.forEach((doc) => list.push({ ...doc.data(), id: doc.id }));
-            saveJson(KEYS.orders, list);
+            // Merge safely so an empty/stale Firestore snapshot never wipes out local or restored JSON orders
+            const local = loadJson(KEYS.orders, []);
+            const merged = list.length ? mergeOrders(local, list) : local;
+            saveJson(KEYS.orders, merged);
             emitStatus({ firebase: "live" });
-            if (typeof onRemoteOrders === "function") onRemoteOrders(list);
+            if (typeof onRemoteOrders === "function") onRemoteOrders(merged);
           },
           (err) => {
             console.warn("Firestore snapshot error:", err);
@@ -232,7 +235,20 @@
       sheetRequest({ action: "delete", orderId, audit: auditEntry || null });
     },
 
+    mergeOrders,
+
     async syncAllToSheet(orders, auditLog) {
+      // Also push every local order to Firestore so Firebase + Google Sheets stay 100% synced
+      if (fbDb && Array.isArray(orders) && orders.length) {
+        for (const o of orders) {
+          if (!o || !o.id) continue;
+          try {
+            await fbDb.collection("orders").doc(o.id).set(o, { merge: true });
+          } catch (err) {
+            console.warn("Firestore bulk sync error:", err && err.message);
+          }
+        }
+      }
       return sheetRequest({ action: "syncAll", orders, auditLog });
     },
 
