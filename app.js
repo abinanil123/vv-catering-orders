@@ -1461,6 +1461,44 @@
         .catch(() => {});
     }
 
+    // Native Install App button (Chrome/Edge/Android) + iOS/manual guide
+    let deferredInstallPrompt = null;
+    const installBtn = $("btn-install-app");
+    const isStandalone =
+      window.matchMedia("(display-mode: standalone)").matches ||
+      window.navigator.standalone === true;
+    if (isStandalone && installBtn) installBtn.classList.add("hidden");
+
+    window.addEventListener("beforeinstallprompt", (e) => {
+      e.preventDefault();
+      deferredInstallPrompt = e;
+      if (installBtn) installBtn.classList.remove("hidden");
+    });
+    window.addEventListener("appinstalled", () => {
+      deferredInstallPrompt = null;
+      if (installBtn) installBtn.classList.add("hidden");
+      showToast("VV Orders installed as an app!");
+    });
+    if (installBtn) {
+      installBtn.onclick = async () => {
+        if (deferredInstallPrompt) {
+          deferredInstallPrompt.prompt();
+          await deferredInstallPrompt.userChoice;
+          deferredInstallPrompt = null;
+        } else {
+          const isIOS = /iPad|iPhone|iPod/.test(navigator.userAgent);
+          showToast(
+            isIOS
+              ? "On iPhone: tap Share (⬆️) → Add to Home Screen"
+              : "Tap browser menu (⋮) → Install app / Add to Home screen",
+            null,
+            null,
+            6000
+          );
+        }
+      };
+    }
+
     // Always pull latest orders when switching back to the app or regaining internet
     document.addEventListener("visibilitychange", () => {
       if (!document.hidden && isUnlocked()) triggerRefresh(false);
