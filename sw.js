@@ -1,4 +1,4 @@
-const CACHE_NAME = "vv-catering-v5";
+const CACHE_NAME = "vv-catering-v6";
 const ASSETS = [
   "./",
   "./index.html",
