@@ -1,0 +1,183 @@
+/**
+ * VV Catering — Google Sheets Backup & Sync Backend (Google Apps Script)
+ *
+ * Setup (2 minutes):
+ * 1. Open a new Google Sheet → Extensions → Apps Script
+ * 2. Paste this entire file into Code.gs and Save
+ * 3. Go to Project Settings (gear icon) → Script Properties → Add Property:
+ *      Property: TEAM_PIN
+ *      Value:    (your team PIN)
+ * 4. Click Deploy → New deployment → Web app
+ *      Execute as: Me
+ *      Who has access: Anyone
+ * 5. Copy the Web App URL and paste it in the VV Catering app:
+ *      Settings → Cloud & Backup → Google Apps Script Web App URL
+ */
+
+const ORDERS_SHEET = "Orders";
+const AUDIT_SHEET = "AuditLog";
+const HEADERS = [
+  "id",
+  "code",
+  "name",
+  "phone",
+  "itemsJson",
+  "itemsSummary",
+  "total",
+  "advance",
+  "balance",
+  "paymentMethod",
+  "status",
+  "notes",
+  "createdAt",
+  "updatedAt",
+];
+
+function jsonOut(obj) {
+  return ContentService.createTextOutput(JSON.stringify(obj)).setMimeType(
+    ContentService.MimeType.JSON
+  );
+}
+
+function getOrCreateSheet(name, headers) {
+  const ss = SpreadsheetApp.getActiveSpreadsheet();
+  let sh = ss.getSheetByName(name);
+  if (!sh) {
+    sh = ss.insertSheet(name);
+    sh.appendRow(headers);
+    sh.getRange(1, 1, 1, headers.length).setFontWeight("bold");
+  }
+  return sh;
+}
+
+function isAuthorized(pin) {
+  const expected = PropertiesService.getScriptProperties().getProperty("TEAM_PIN");
+  if (!expected) return false;
+  return String(pin || "") === String(expected);
+}
+
+function orderToRow(o) {
+  const items = Array.isArray(o.items) ? o.items : [];
+  const total = items.reduce((s, i) => s + (Number(i.qty) || 0) * (Number(i.price) || 0), 0);
+  const advance = Number(o.advance) || 0;
+  const balance = Math.max(0, total - advance);
+  const summary = items.map((i) => `${i.qty} ${i.unit || ""} ${i.name}`).join(" | ");
+  return [
+    o.id || "",
+    o.code || "",
+    o.name || "",
+    o.phone || "",
+    JSON.stringify(items),
+    summary,
+    total,
+    advance,
+    balance,
+    o.paymentMethod || "unpaid",
+    o.status || "pending",
+    o.notes || "",
+    o.createdAt || "",
+    o.updatedAt || "",
+  ];
+}
+
+function rowToOrder(row) {
+  let items = [];
+  try {
+    items = JSON.parse(row[4] || "[]");
+  } catch (e) {
+    items = [];
+  }
+  return {
+    id: String(row[0] || ""),
+    code: String(row[1] || ""),
+    name: String(row[2] || ""),
+    phone: String(row[3] || ""),
+    items: items,
+    advance: Number(row[7]) || 0,
+    paymentMethod: String(row[9] || "unpaid"),
+    status: String(row[10] || "pending"),
+    notes: String(row[11] || ""),
+    createdAt: String(row[12] || ""),
+    updatedAt: String(row[13] || ""),
+  };
+}
+
+function upsertRow(sh, order) {
+  const data = sh.getDataRange().getValues();
+  const rowVals = orderToRow(order);
+  for (let i = 1; i < data.length; i++) {
+    if (String(data[i][0]) === String(order.id)) {
+      sh.getRange(i + 1, 1, 1, HEADERS.length).setValues([rowVals]);
+      return;
+    }
+  }
+  sh.appendRow(rowVals);
+}
+
+function deleteRowById(sh, orderId) {
+  const data = sh.getDataRange().getValues();
+  for (let i = data.length - 1; i >= 1; i--) {
+    if (String(data[i][0]) === String(orderId)) {
+      sh.deleteRow(i + 1);
+      return;
+    }
+  }
+}
+
+function appendAudit(entry) {
+  if (!entry) return;
+  const sh = getOrCreateSheet(AUDIT_SHEET, ["id", "time", "message"]);
+  sh.appendRow([entry.id || "", entry.time || "", entry.message || ""]);
+}
+
+function doPost(e) {
+  try {
+    const body = JSON.parse((e.postData && e.postData.contents) || "{}");
+    if (!isAuthorized(body.pin)) {
+      return jsonOut({ ok: false, error: "Unauthorized" });
+    }
+
+    const sh = getOrCreateSheet(ORDERS_SHEET, HEADERS);
+    const action = body.action;
+
+    if (action === "upsert" && body.order) {
+      upsertRow(sh, body.order);
+      appendAudit(body.audit);
+      return jsonOut({ ok: true });
+    }
+
+    if (action === "delete" && body.orderId) {
+      deleteRowById(sh, body.orderId);
+      appendAudit(body.audit);
+      return jsonOut({ ok: true });
+    }
+
+    if (action === "syncAll" && Array.isArray(body.orders)) {
+      sh.clearContents();
+      sh.appendRow(HEADERS);
+      sh.getRange(1, 1, 1, HEADERS.length).setFontWeight("bold");
+      if (body.orders.length) {
+        const rows = body.orders.map(orderToRow);
+        sh.getRange(2, 1, rows.length, HEADERS.length).setValues(rows);
+      }
+      return jsonOut({ ok: true, count: body.orders.length });
+    }
+
+    if (action === "list") {
+      const data = sh.getDataRange().getValues();
+      const orders = [];
+      for (let i = 1; i < data.length; i++) {
+        if (data[i][0]) orders.push(rowToOrder(data[i]));
+      }
+      return jsonOut({ ok: true, orders: orders });
+    }
+
+    return jsonOut({ ok: false, error: "Unknown action" });
+  } catch (err) {
+    return jsonOut({ ok: false, error: String(err) });
+  }
+}
+
+function doGet() {
+  return jsonOut({ ok: true, service: "VV Catering Orders API" });
+}
