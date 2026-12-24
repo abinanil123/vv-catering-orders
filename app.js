@@ -233,6 +233,34 @@
     );
   }
 
+  let isRefreshing = false;
+  async function triggerRefresh(manual = false) {
+    if (isRefreshing) return;
+    if (!navigator.onLine) {
+      updateSyncBadge(DB.getStatus());
+      if (manual) showToast("Offline — showing saved orders on this phone");
+      return;
+    }
+    isRefreshing = true;
+    const btn = $("btn-refresh");
+    if (btn) btn.classList.add("spinning");
+    try {
+      const res = await DB.refreshNow();
+      if (res && Array.isArray(res.orders)) {
+        state.orders = res.orders;
+        renderAll();
+      }
+      if (manual) {
+        showToast(res && res.ok ? "Orders synced to latest!" : "Checked — showing latest available");
+      }
+    } catch {
+      if (manual) showToast("Could not reach cloud — showing saved orders");
+    } finally {
+      isRefreshing = false;
+      if (btn) btn.classList.remove("spinning");
+    }
+  }
+
   function showApp() {
     $("lock-screen").classList.add("hidden");
     $("app").classList.remove("hidden");
@@ -243,7 +271,7 @@
         renderAll();
       },
       onStatus: updateSyncBadge,
-    });
+    }).then(() => triggerRefresh(false));
   }
 
   function updateSyncBadge(status) {
@@ -1157,6 +1185,7 @@
 
     $("fab-new-order").onclick = () => openOrderModal(null);
     $("btn-empty-new").onclick = () => openOrderModal(null);
+    $("btn-refresh").onclick = () => triggerRefresh(true);
     $("btn-open-settings").onclick = () => openSettingsModal("tab-menu");
     $("sync-badge").onclick = () => openSettingsModal("tab-cloud");
 
@@ -1392,8 +1421,33 @@
     bindEvents();
 
     if ("serviceWorker" in navigator) {
-      navigator.serviceWorker.register("sw.js").catch(() => {});
+      navigator.serviceWorker
+        .register("sw.js")
+        .then((reg) => {
+          reg.update().catch(() => {});
+          document.addEventListener("visibilitychange", () => {
+            if (!document.hidden && navigator.onLine) reg.update().catch(() => {});
+          });
+        })
+        .catch(() => {});
     }
+
+    // Always pull latest orders when switching back to the app or regaining internet
+    document.addEventListener("visibilitychange", () => {
+      if (!document.hidden && isUnlocked()) triggerRefresh(false);
+    });
+    window.addEventListener("online", () => {
+      showToast("Back online — syncing latest orders...");
+      if (isUnlocked()) triggerRefresh(false);
+    });
+    window.addEventListener("offline", () => {
+      updateSyncBadge(DB.getStatus());
+      showToast("Offline — saved orders still work");
+    });
+    setInterval(() => {
+      if (!document.hidden && navigator.onLine && isUnlocked()) triggerRefresh(false);
+    }, 25000);
+
     if (isUnlocked()) showApp();
   }
 
