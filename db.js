@@ -54,7 +54,9 @@
 
   function emitStatus(patch) {
     syncStatus = { ...syncStatus, ...patch };
-    if (syncStatus.firebase === "live" && syncStatus.sheets === "live") {
+    if (!navigator.onLine) {
+      syncStatus.message = "Offline (Saved)";
+    } else if (syncStatus.firebase === "live" && syncStatus.sheets === "live") {
       syncStatus.message = "Live + Sheet";
     } else if (syncStatus.firebase === "live") {
       syncStatus.message = "Firebase Live";
@@ -66,6 +68,27 @@
       syncStatus.message = "Local Only";
     }
     if (typeof onStatusChange === "function") onStatusChange(syncStatus);
+  }
+
+  function mergeOrders(localList, remoteList) {
+    const map = new Map();
+    for (const o of localList || []) {
+      if (o && o.id) map.set(o.id, o);
+    }
+    for (const r of remoteList || []) {
+      if (!r || !r.id) continue;
+      const prev = map.get(r.id);
+      if (!prev) {
+        map.set(r.id, r);
+      } else {
+        const prevTs = Date.parse(prev.updatedAt || prev.createdAt || 0) || 0;
+        const remTs = Date.parse(r.updatedAt || r.createdAt || 0) || 0;
+        if (remTs >= prevTs) map.set(r.id, r);
+      }
+    }
+    return Array.from(map.values()).sort((a, b) =>
+      String(b.createdAt || "").localeCompare(String(a.createdAt || ""))
+    );
   }
 
   function loadScript(src) {
@@ -213,12 +236,59 @@
       return sheetRequest({ action: "syncAll", orders, auditLog });
     },
 
+    async refreshNow() {
+      if (!navigator.onLine) {
+        emitStatus({});
+        return { ok: false, offline: true, orders: loadJson(KEYS.orders, []) };
+      }
+      const local = loadJson(KEYS.orders, []);
+      let merged = local;
+      let refreshed = false;
+
+      // 1. Force server read from Firestore if available
+      if (fbDb) {
+        try {
+          const snap = await fbDb.collection("orders").orderBy("createdAt", "desc").get({ source: "server" });
+          const fbOrders = [];
+          snap.forEach((doc) => fbOrders.push({ ...doc.data(), id: doc.id }));
+          merged = mergeOrders(merged, fbOrders);
+          emitStatus({ firebase: "live" });
+          refreshed = true;
+        } catch (err) {
+          console.warn("Firestore server refresh skipped:", err && err.message);
+        }
+      } else {
+        const { firebase } = getCloudConfig();
+        if (firebase && firebase.projectId) {
+          await initFirebase(firebase);
+        }
+      }
+
+      // 2. Also pull from Google Sheets mirror so nothing is missed if Firestore fails
+      const { gsUrl, gsPin } = getCloudConfig();
+      if (gsUrl && gsPin) {
+        const sheetRes = await sheetRequest({ action: "list" });
+        if (sheetRes && sheetRes.ok && Array.isArray(sheetRes.orders)) {
+          merged = mergeOrders(merged, sheetRes.orders);
+          refreshed = true;
+        }
+      }
+
+      if (refreshed) {
+        saveJson(KEYS.orders, merged);
+        if (typeof onRemoteOrders === "function") onRemoteOrders(merged);
+      }
+      return { ok: refreshed, orders: merged };
+    },
+
     async pullFromSheet() {
+      if (!navigator.onLine) return { ok: false, offline: true };
       const res = await sheetRequest({ action: "list" });
       if (res && res.ok && Array.isArray(res.orders)) {
-        saveJson(KEYS.orders, res.orders);
+        const merged = mergeOrders(loadJson(KEYS.orders, []), res.orders);
+        saveJson(KEYS.orders, merged);
         if (fbDb) {
-          for (const o of res.orders) {
+          for (const o of merged) {
             try {
               await fbDb.collection("orders").doc(o.id).set(o, { merge: true });
             } catch {
@@ -226,6 +296,7 @@
             }
           }
         }
+        res.orders = merged;
       }
       return res;
     },
