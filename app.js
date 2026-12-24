@@ -181,8 +181,22 @@
   }
 
   function saveSettings() {
-    DB.saveJson(DB.KEYS.settings, state.settings);
+    state.settings.updatedAt = new Date().toISOString();
+    DB.saveSettings(state.settings);
     applyHeaderAndSnow();
+  }
+
+  function applyRemoteSettings(remote) {
+    if (!remote || typeof remote !== "object") return;
+    state.settings = {
+      ...defaultSettings(),
+      ...remote,
+      event: { ...defaultSettings().event, ...(remote.event || {}) },
+      paymentLinks: { ...defaultSettings().paymentLinks, ...(remote.paymentLinks || {}) },
+      menu: Array.isArray(remote.menu) && remote.menu.length ? remote.menu : defaultSettings().menu,
+    };
+    applyHeaderAndSnow();
+    renderAll();
   }
 
   // ---------- Festive Snow ----------
@@ -263,6 +277,7 @@
         state.orders = remoteOrders;
         renderAll();
       },
+      onSettings: applyRemoteSettings,
       onStatus: updateSyncBadge,
     }).then(() => triggerRefresh(false));
   }
@@ -973,7 +988,7 @@
         return `Hi ${order.name}! Great news 🍽️✨\nYour *${biz}* order *${order.code}* is *packed & ready for pickup*!\n\n${itemLines}\n${payLine}\n\n📍 Pickup at: ${loc}\nPacked fresh in food-grade containers.`;
       case "upi":
         return `Hi ${order.name},\nHere are the payment details for your *${biz}* order *${order.code}*:\n\nAmount to Pay: *${fmtMoney(bal || tot)}*${
-          upiId ? `\nUPI ID: \`${upiId}\`\n\nPay directly here:\n${upiLink}` : "\n(Please ask us for our UPI ID)"
+          upiId ? `\nUPI ID: ${upiId}\n\nPay directly here:\n${upiLink}` : ""
         }\n\nOnce paid, kindly *reply with the payment screenshot* so we can confirm your order. Thank you! 🙏`;
       case "reminder":
         return `Hi ${order.name}! Friendly reminder 😊\nYour *${biz}* order *${order.code}* is waiting for pickup on *${ev.date}* at *${loc}*.\n${
@@ -1017,6 +1032,9 @@
     $("wa-templates").querySelectorAll(".tpl-pill").forEach((btn) => {
       btn.onclick = () => {
         state.waTemplate = btn.dataset.tpl;
+        if (state.waTemplate === "upi" && !state.settings.paymentLinks.upiId) {
+          showToast("Tip: Add your UPI ID in Settings → Payment & Links so it saves for everyone!");
+        }
         renderWaTemplates();
         $("wa-message-text").value = buildMessage(state.waOrder, state.waTemplate);
       };
