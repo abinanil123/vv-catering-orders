@@ -236,7 +236,14 @@
         state.orders = res.orders;
         renderAll();
       }
-      if (manual) {
+      if (res && res.needsPinForSheets) {
+        showToast("Lock & unlock once with PIN to activate Sheet sync", "Lock Now", () => {
+          localStorage.removeItem("vv_unlocked_v1");
+          sessionStorage.removeItem("vv_unlocked_v1");
+          $("app").classList.add("hidden");
+          $("lock-screen").classList.remove("hidden");
+        });
+      } else if (manual) {
         showToast(res && res.ok ? "Orders synced to latest!" : "Checked — showing latest available");
       }
     } catch {
