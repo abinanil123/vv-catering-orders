@@ -88,6 +88,7 @@
     try {
       if (!fbLoaded) {
         await loadScript("https://www.gstatic.com/firebasejs/10.14.1/firebase-app-compat.js");
+        await loadScript("https://www.gstatic.com/firebasejs/10.14.1/firebase-auth-compat.js");
         await loadScript("https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore-compat.js");
         fbLoaded = true;
       }
@@ -101,6 +102,15 @@
       }
       if (!fbApp) {
         fbApp = window.firebase.initializeApp(fbCfg, "vv-catering-app");
+      }
+      // Attempt anonymous sign-in when enabled so firestore.rules (request.auth != null) works cleanly.
+      try {
+        const auth = fbApp.auth();
+        if (!auth.currentUser) {
+          await auth.signInAnonymously();
+        }
+      } catch (authErr) {
+        console.warn("Firebase anonymous auth skipped/disabled:", authErr && authErr.code);
       }
       fbDb = fbApp.firestore();
       try {
