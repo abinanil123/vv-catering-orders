@@ -1,0 +1,223 @@
+/**
+ * VV Catering — Dual Cloud Storage Adapter
+ * Layer 1: Firebase Firestore (real-time sync + offline persistence)
+ * Layer 2: Google Sheets via Apps Script (automatic safety backup mirror)
+ * Layer 3: Local offline cache (instant startup, zero data loss on weak signal)
+ */
+(function () {
+  const KEYS = {
+    orders: "vv_orders_v1",
+    settings: "vv_settings_v1",
+    audit: "vv_audit_v1",
+    cloud: "vv_cloud_v1",
+    sessionPin: "vv_session_pin_temp",
+  };
+
+  let fbApp = null;
+  let fbDb = null;
+  let fbUnsub = null;
+  let fbLoaded = false;
+  let onRemoteOrders = null;
+  let onStatusChange = null;
+  let syncStatus = { firebase: "off", sheets: "off", message: "Offline" };
+
+  function loadJson(key, fallback) {
+    try {
+      const raw = localStorage.getItem(key);
+      return raw ? JSON.parse(raw) : fallback;
+    } catch {
+      return fallback;
+    }
+  }
+
+  function saveJson(key, value) {
+    try {
+      localStorage.setItem(key, JSON.stringify(value));
+    } catch (e) {
+      console.warn("Storage write failed:", e);
+    }
+  }
+
+  function getCloudConfig() {
+    const saved = loadJson(KEYS.cloud, {});
+    const cfg = window.VV_CONFIG || {};
+    return {
+      firebase: saved.firebase && saved.firebase.projectId ? saved.firebase : cfg.firebase || {},
+      gsUrl: saved.gsUrl || (cfg.googleSheets && cfg.googleSheets.webAppUrl) || "",
+      gsPin: saved.gsPin || "",
+    };
+  }
+
+  function saveCloudConfig(next) {
+    saveJson(KEYS.cloud, next);
+  }
+
+  function emitStatus(patch) {
+    syncStatus = { ...syncStatus, ...patch };
+    if (syncStatus.firebase === "live" && syncStatus.sheets === "live") {
+      syncStatus.message = "Live + Sheet";
+    } else if (syncStatus.firebase === "live") {
+      syncStatus.message = "Firebase Live";
+    } else if (syncStatus.sheets === "live") {
+      syncStatus.message = "Sheet Synced";
+    } else if (syncStatus.firebase === "error" || syncStatus.sheets === "error") {
+      syncStatus.message = "Sync Issue";
+    } else {
+      syncStatus.message = "Local Only";
+    }
+    if (typeof onStatusChange === "function") onStatusChange(syncStatus);
+  }
+
+  function loadScript(src) {
+    return new Promise((resolve, reject) => {
+      if (document.querySelector(`script[src="${src}"]`)) return resolve();
+      const s = document.createElement("script");
+      s.src = src;
+      s.async = true;
+      s.onload = resolve;
+      s.onerror = reject;
+      document.head.appendChild(s);
+    });
+  }
+
+  async function initFirebase(fbCfg) {
+    if (!fbCfg || !fbCfg.apiKey || !fbCfg.projectId) {
+      emitStatus({ firebase: "off" });
+      return false;
+    }
+    try {
+      if (!fbLoaded) {
+        await loadScript("https://www.gstatic.com/firebasejs/10.14.1/firebase-app-compat.js");
+        await loadScript("https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore-compat.js");
+        fbLoaded = true;
+      }
+      if (fbUnsub) {
+        fbUnsub();
+        fbUnsub = null;
+      }
+      if (fbApp && fbApp.options && fbApp.options.projectId !== fbCfg.projectId) {
+        await fbApp.delete();
+        fbApp = null;
+      }
+      if (!fbApp) {
+        fbApp = window.firebase.initializeApp(fbCfg, "vv-catering-app");
+      }
+      fbDb = fbApp.firestore();
+      try {
+        await fbDb.enablePersistence({ synchronizeTabs: true });
+      } catch {
+        // Ignore persistence warning if already enabled or multiple tabs open
+      }
+
+      fbUnsub = fbDb
+        .collection("orders")
+        .orderBy("createdAt", "desc")
+        .onSnapshot(
+          (snap) => {
+            const list = [];
+            snap.forEach((doc) => list.push({ ...doc.data(), id: doc.id }));
+            saveJson(KEYS.orders, list);
+            emitStatus({ firebase: "live" });
+            if (typeof onRemoteOrders === "function") onRemoteOrders(list);
+          },
+          (err) => {
+            console.warn("Firestore snapshot error:", err);
+            emitStatus({ firebase: "error" });
+          }
+        );
+
+      emitStatus({ firebase: "live" });
+      return true;
+    } catch (err) {
+      console.warn("Firebase init error:", err);
+      emitStatus({ firebase: "error" });
+      return false;
+    }
+  }
+
+  async function sheetRequest(payload) {
+    const { gsUrl, gsPin } = getCloudConfig();
+    if (!gsUrl) return { ok: false, skipped: true };
+    try {
+      const res = await fetch(gsUrl, {
+        method: "POST",
+        headers: { "Content-Type": "text/plain;charset=utf-8" },
+        body: JSON.stringify({ ...payload, pin: gsPin || "" }),
+      });
+      const data = await res.json();
+      if (data && data.ok) {
+        emitStatus({ sheets: "live" });
+        return data;
+      }
+      emitStatus({ sheets: "error" });
+      return data || { ok: false };
+    } catch (err) {
+      console.warn("Google Sheets sync error:", err);
+      emitStatus({ sheets: "error" });
+      return { ok: false, error: err.message };
+    }
+  }
+
+  window.VV_DB = {
+    KEYS,
+    loadJson,
+    saveJson,
+    getCloudConfig,
+    saveCloudConfig,
+    getStatus: () => syncStatus,
+
+    async connect(callbacks = {}) {
+      onRemoteOrders = callbacks.onOrders || onRemoteOrders;
+      onStatusChange = callbacks.onStatus || onStatusChange;
+      const { firebase, gsUrl } = getCloudConfig();
+      await initFirebase(firebase);
+      emitStatus({ sheets: gsUrl ? "live" : "off" });
+    },
+
+    async upsertOrder(order, auditEntry) {
+      if (fbDb) {
+        try {
+          await fbDb.collection("orders").doc(order.id).set(order, { merge: true });
+        } catch (err) {
+          console.warn("Firestore upsert error:", err);
+          emitStatus({ firebase: "error" });
+        }
+      }
+      // Mirror to Google Sheets asynchronously
+      sheetRequest({ action: "upsert", order, audit: auditEntry || null });
+    },
+
+    async deleteOrder(orderId, auditEntry) {
+      if (fbDb) {
+        try {
+          await fbDb.collection("orders").doc(orderId).delete();
+        } catch (err) {
+          console.warn("Firestore delete error:", err);
+          emitStatus({ firebase: "error" });
+        }
+      }
+      sheetRequest({ action: "delete", orderId, audit: auditEntry || null });
+    },
+
+    async syncAllToSheet(orders, auditLog) {
+      return sheetRequest({ action: "syncAll", orders, auditLog });
+    },
+
+    async pullFromSheet() {
+      const res = await sheetRequest({ action: "list" });
+      if (res && res.ok && Array.isArray(res.orders)) {
+        saveJson(KEYS.orders, res.orders);
+        if (fbDb) {
+          for (const o of res.orders) {
+            try {
+              await fbDb.collection("orders").doc(o.id).set(o, { merge: true });
+            } catch {
+              // continue
+            }
+          }
+        }
+      }
+      return res;
+    },
+  };
+})();
