@@ -16,8 +16,10 @@
   let fbApp = null;
   let fbDb = null;
   let fbUnsub = null;
+  let fbSettingsUnsub = null;
   let fbLoaded = false;
   let onRemoteOrders = null;
+  let onRemoteSettings = null;
   let onStatusChange = null;
   let syncStatus = { firebase: "off", sheets: "off", message: "Offline" };
 
@@ -151,6 +153,10 @@
         fbUnsub();
         fbUnsub = null;
       }
+      if (fbSettingsUnsub) {
+        fbSettingsUnsub();
+        fbSettingsUnsub = null;
+      }
       if (fbApp && fbApp.options && fbApp.options.projectId !== fbCfg.projectId) {
         await fbApp.delete();
         fbApp = null;
@@ -236,10 +242,23 @@
 
     async connect(callbacks = {}) {
       onRemoteOrders = callbacks.onOrders || onRemoteOrders;
+      onRemoteSettings = callbacks.onSettings || onRemoteSettings;
       onStatusChange = callbacks.onStatus || onStatusChange;
       const { firebase, gsUrl } = getCloudConfig();
       await initFirebase(firebase);
       emitStatus({ sheets: gsUrl ? "live" : "off" });
+    },
+
+    async saveSettings(settings) {
+      saveJson(KEYS.settings, settings);
+      if (fbDb) {
+        try {
+          await fbDb.collection("config").doc("app").set(settings, { merge: true });
+        } catch (err) {
+          console.warn("Firestore settings save error:", err && err.message);
+        }
+      }
+      return sheetRequest({ action: "saveSettings", settings });
     },
 
     async upsertOrder(order, auditEntry) {
@@ -302,6 +321,17 @@
           const fbOrders = [];
           snap.forEach((doc) => fbOrders.push({ ...doc.data(), id: doc.id }));
           merged = mergeOrders(merged, fbOrders);
+          const cfgDoc = await fbDb.collection("config").doc("app").get({ source: "server" });
+          if (cfgDoc && cfgDoc.exists) {
+            const remoteCfg = cfgDoc.data();
+            const localCfg = loadJson(KEYS.settings, null);
+            const localTs = localCfg ? Date.parse(localCfg.updatedAt || 0) || 0 : 0;
+            const remTs = Date.parse(remoteCfg.updatedAt || 0) || 0;
+            if (!localCfg || remTs >= localTs) {
+              saveJson(KEYS.settings, remoteCfg);
+              if (typeof onRemoteSettings === "function") onRemoteSettings(remoteCfg);
+            }
+          }
           emitStatus({ firebase: "live" });
           refreshed = true;
         } catch (err) {
@@ -321,6 +351,15 @@
         if (sheetRes && sheetRes.ok && Array.isArray(sheetRes.orders)) {
           merged = mergeOrders(merged, sheetRes.orders);
           refreshed = true;
+        }
+        if (sheetRes && sheetRes.settings) {
+          const localCfg = loadJson(KEYS.settings, null);
+          const localTs = localCfg ? Date.parse(localCfg.updatedAt || 0) || 0 : 0;
+          const remTs = Date.parse(sheetRes.settings.updatedAt || 0) || 0;
+          if (!localCfg || remTs >= localTs) {
+            saveJson(KEYS.settings, sheetRes.settings);
+            if (typeof onRemoteSettings === "function") onRemoteSettings(sheetRes.settings);
+          }
         }
       } else if (gsUrl && !gsPin) {
         emitStatus({ sheets: "error" });
