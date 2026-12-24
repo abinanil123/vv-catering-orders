@@ -10,7 +10,7 @@
     settings: "vv_settings_v1",
     audit: "vv_audit_v1",
     cloud: "vv_cloud_v1",
-    sessionPin: "vv_session_pin_temp",
+    deleted: "vv_deleted_ids_v1",
   };
 
   let fbApp = null;
@@ -70,20 +70,52 @@
     if (typeof onStatusChange === "function") onStatusChange(syncStatus);
   }
 
-  function mergeOrders(localList, remoteList) {
+  function getDeletedMap() {
+    return loadJson(KEYS.deleted, {});
+  }
+
+  function markDeletedLocal(id) {
+    const map = getDeletedMap();
+    map[id] = new Date().toISOString();
+    saveJson(KEYS.deleted, map);
+  }
+
+  function unmarkDeletedLocal(id) {
+    const map = getDeletedMap();
+    if (map[id]) {
+      delete map[id];
+      saveJson(KEYS.deleted, map);
+    }
+  }
+
+  function mergeOrders(localList, remoteList, deletedMap) {
+    const del = deletedMap || getDeletedMap();
     const map = new Map();
     for (const o of localList || []) {
       if (o && o.id) map.set(o.id, o);
     }
     for (const r of remoteList || []) {
       if (!r || !r.id) continue;
+      const delTs = del[r.id] ? Date.parse(del[r.id]) || 0 : 0;
+      const remTs = Date.parse(r.updatedAt || r.createdAt || 0) || 0;
+      // Ignore remote copy if this order was explicitly deleted more recently
+      if (delTs && remTs <= delTs) continue;
+      if (delTs && remTs > delTs) unmarkDeletedLocal(r.id);
+
       const prev = map.get(r.id);
       if (!prev) {
         map.set(r.id, r);
       } else {
         const prevTs = Date.parse(prev.updatedAt || prev.createdAt || 0) || 0;
-        const remTs = Date.parse(r.updatedAt || r.createdAt || 0) || 0;
         if (remTs >= prevTs) map.set(r.id, r);
+      }
+    }
+    // Remove anything currently tombstoned unless a newer update exists
+    for (const [id, o] of Array.from(map.entries())) {
+      if (del[id]) {
+        const delTs = Date.parse(del[id]) || 0;
+        const ts = Date.parse(o.updatedAt || o.createdAt || 0) || 0;
+        if (ts <= delTs) map.delete(id);
       }
     }
     return Array.from(map.values()).sort((a, b) =>
@@ -211,6 +243,7 @@
     },
 
     async upsertOrder(order, auditEntry) {
+      unmarkDeletedLocal(order.id);
       if (fbDb) {
         try {
           await fbDb.collection("orders").doc(order.id).set(order, { merge: true });
@@ -220,10 +253,11 @@
         }
       }
       // Mirror to Google Sheets asynchronously
-      sheetRequest({ action: "upsert", order, audit: auditEntry || null });
+      return sheetRequest({ action: "upsert", order, audit: auditEntry || null });
     },
 
     async deleteOrder(orderId, auditEntry) {
+      markDeletedLocal(orderId);
       if (fbDb) {
         try {
           await fbDb.collection("orders").doc(orderId).delete();
@@ -232,7 +266,7 @@
           emitStatus({ firebase: "error" });
         }
       }
-      sheetRequest({ action: "delete", orderId, audit: auditEntry || null });
+      return sheetRequest({ action: "delete", orderId, audit: auditEntry || null });
     },
 
     mergeOrders,
@@ -288,6 +322,9 @@
           merged = mergeOrders(merged, sheetRes.orders);
           refreshed = true;
         }
+      } else if (gsUrl && !gsPin) {
+        emitStatus({ sheets: "error" });
+        return { ok: refreshed, orders: merged, needsPinForSheets: true };
       }
 
       if (refreshed) {
