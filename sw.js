@@ -1,9 +1,10 @@
-const CACHE_NAME = "vv-catering-v2";
+const CACHE_NAME = "vv-catering-v3";
 const ASSETS = [
   "./",
   "./index.html",
   "./styles.css",
   "./config.js",
+  "./seed-orders.js",
   "./db.js",
   "./app.js",
   "./manifest.json",
