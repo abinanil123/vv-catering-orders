@@ -167,6 +167,31 @@
           menu: Array.isArray(saved.menu) && saved.menu.length ? saved.menu : defaultSettings().menu,
         }
       : defaultSettings();
+
+    // Ensure newly added default menu items (e.g. Big Rice, Payasam) exist on older devices
+    const existingIds = new Set(state.settings.menu.map((m) => m.id));
+    let menuUpdated = false;
+    for (const def of CFG.defaultMenu) {
+      if (!existingIds.has(def.id)) {
+        state.settings.menu.push({ ...def, keywords: [...(def.keywords || [])] });
+        menuUpdated = true;
+      }
+    }
+    if (menuUpdated) DB.saveJson(DB.KEYS.settings, state.settings);
+
+    // Auto-load the 33 Christmas 2026 seed orders once on fresh devices / empty lists
+    const seedVer = window.VV_SEED_VERSION;
+    const seedOrders = Array.isArray(window.VV_SEED_ORDERS) ? window.VV_SEED_ORDERS : [];
+    const onlyDemosOrEmpty = state.orders.every((o) => String(o.id || "").startsWith("demo_"));
+    if (seedVer && seedOrders.length && localStorage.getItem("vv_seed_version") !== seedVer && onlyDemosOrEmpty) {
+      state.orders = seedOrders.map((o) => ({
+        ...o,
+        items: (o.items || []).map((i) => ({ ...i })),
+      }));
+      DB.saveJson(DB.KEYS.orders, state.orders);
+      localStorage.setItem("vv_seed_version", seedVer);
+      addAudit(`Loaded ${seedOrders.length} Christmas 2026 orders from paper sheet`);
+    }
   }
 
   function saveSettings() {
@@ -437,6 +462,7 @@
         String(o.code || "").toLowerCase().includes(q) ||
         String(o.name || "").toLowerCase().includes(q) ||
         String(o.phone || "").toLowerCase().includes(q) ||
+        String(o.notes || "").toLowerCase().includes(q) ||
         itemText.includes(q)
       );
     });
