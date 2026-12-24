@@ -153,14 +153,35 @@ function doPost(e) {
     }
 
     if (action === "syncAll" && Array.isArray(body.orders)) {
-      sh.clearContents();
-      sh.appendRow(HEADERS);
-      sh.getRange(1, 1, 1, HEADERS.length).setFontWeight("bold");
-      if (body.orders.length) {
-        const rows = body.orders.map(orderToRow);
-        sh.getRange(2, 1, rows.length, HEADERS.length).setValues(rows);
+      // SAFE MERGE: Upsert every incoming order by ID instead of clearing the sheet,
+      // so a phone with partial/stale data can NEVER wipe out existing orders.
+      const existingData = sh.getDataRange().getValues();
+      const rowIndexById = {};
+      for (let i = 1; i < existingData.length; i++) {
+        const id = String(existingData[i][0] || "");
+        if (id) rowIndexById[id] = i + 1;
       }
-      return jsonOut({ ok: true, count: body.orders.length });
+      let added = 0;
+      let updated = 0;
+      for (let j = 0; j < body.orders.length; j++) {
+        const incoming = body.orders[j];
+        if (!incoming || !incoming.id) continue;
+        const id = String(incoming.id);
+        const rowVals = orderToRow(incoming);
+        const existingRowNum = rowIndexById[id];
+        if (existingRowNum) {
+          const prevUpdated = String(existingData[existingRowNum - 1][13] || existingData[existingRowNum - 1][12] || "");
+          const nextUpdated = String(incoming.updatedAt || incoming.createdAt || "");
+          if (!prevUpdated || nextUpdated >= prevUpdated) {
+            sh.getRange(existingRowNum, 1, 1, HEADERS.length).setValues([rowVals]);
+            updated++;
+          }
+        } else {
+          sh.appendRow(rowVals);
+          added++;
+        }
+      }
+      return jsonOut({ ok: true, count: body.orders.length, added: added, updated: updated });
     }
 
     if (action === "list") {
