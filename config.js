@@ -18,7 +18,7 @@ window.VV_CONFIG = {
     orderPrefix: "VV",
   },
 
-  // Pre-loaded items from poster. Unlimited items can be added/edited in Settings → Menu.
+  // Pre-loaded items from poster + paper sheets. Unlimited items can be added/edited in Settings → Menu.
   defaultMenu: [
     {
       id: "chicken-dum-biriyani",
@@ -27,6 +27,14 @@ window.VV_CONFIG = {
       unit: "KG",
       active: true,
       keywords: ["biriyani", "biryani", "chicken biriyani", "chicken biryani", "dum", "cb"],
+    },
+    {
+      id: "big-rice",
+      name: "Big Rice",
+      price: 0,
+      unit: "KG",
+      active: true,
+      keywords: ["big rice", "bigrice"],
     },
     {
       id: "beef-fry",
@@ -43,6 +51,14 @@ window.VV_CONFIG = {
       unit: "KG",
       active: true,
       keywords: ["chicken fry", "cf", "fry"],
+    },
+    {
+      id: "payasam",
+      name: "Payasam",
+      price: 0,
+      unit: "L",
+      active: true,
+      keywords: ["payasam", "payasa"],
     },
   ],
 
