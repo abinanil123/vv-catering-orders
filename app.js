@@ -1311,9 +1311,16 @@
       showToast("Cloud settings saved!");
     };
     $("btn-sync-sheet").onclick = async () => {
-      showToast("Syncing all orders to Google Sheets...");
+      if (!state.orders.length) return showToast("No local orders to sync");
+      showToast(`Syncing ${state.orders.length} orders to Sheet & Firebase...`);
       const res = await DB.syncAllToSheet(state.orders, state.auditLog);
-      showToast(res && res.ok ? `Synced ${state.orders.length} orders to Sheet!` : res && res.skipped ? "Add your Google Apps Script URL first" : "Sheet sync failed — check URL & PIN");
+      showToast(
+        res && res.ok
+          ? `Synced ${state.orders.length} orders to Sheet & Firebase!`
+          : res && res.skipped
+          ? "Add your Google Apps Script URL first"
+          : "Sheet sync failed — check URL & PIN"
+      );
     };
     $("btn-pull-sheet").onclick = async () => {
       const res = await DB.pullFromSheet();
@@ -1333,7 +1340,12 @@
       try {
         const data = JSON.parse(await file.text());
         if (Array.isArray(data.orders)) {
-          state.orders = data.orders;
+          const stamped = data.orders.map((o) => ({
+            ...o,
+            id: o.id || "ord_" + Date.now() + "_" + Math.random().toString(36).slice(2, 6),
+            updatedAt: new Date().toISOString(),
+          }));
+          state.orders = DB.mergeOrders(state.orders, stamped);
           DB.saveJson(DB.KEYS.orders, state.orders);
         }
         if (data.settings) {
@@ -1345,7 +1357,13 @@
           DB.saveJson(DB.KEYS.audit, state.auditLog);
         }
         renderAll();
-        showToast("Backup restored!");
+        showToast("Backup restored — syncing to cloud...");
+        const syncRes = await DB.syncAllToSheet(state.orders, state.auditLog);
+        showToast(
+          syncRes && syncRes.ok
+            ? `Restored & synced ${state.orders.length} orders to Sheet & Firebase!`
+            : `Restored ${state.orders.length} orders locally (tap Sync All to Sheet if online)`
+        );
       } catch {
         showToast("Invalid backup JSON file");
       }
