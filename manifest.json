@@ -1,0 +1,18 @@
+{
+  "name": "VV Catering — Order Manager",
+  "short_name": "VV Orders",
+  "description": "Christmas 2026 Order Manager & Kitchen Prep tracker for VV Catering, Marmakottam, Kanjiramkulam.",
+  "start_url": "./",
+  "display": "standalone",
+  "background_color": "#0b0d11",
+  "theme_color": "#0b0d11",
+  "orientation": "portrait",
+  "icons": [
+    {
+      "src": "icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    }
+  ]
+}
