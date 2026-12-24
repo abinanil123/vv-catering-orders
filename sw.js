@@ -1,4 +1,4 @@
-const CACHE_NAME = "vv-catering-v7";
+const CACHE_NAME = "vv-catering-v8";
 const ASSETS = [
   "./",
   "./index.html",
@@ -8,6 +8,8 @@ const ASSETS = [
   "./app.js",
   "./manifest.json",
   "./icon.svg",
+  "./icon-192.png",
+  "./icon-512.png",
 ];
 
 self.addEventListener("install", (event) => {
