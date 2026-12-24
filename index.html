@@ -1,0 +1,476 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+  <meta name="theme-color" content="#0b0d11" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+  <title>VV Catering — Order Manager</title>
+  <link rel="manifest" href="manifest.json" />
+  <link rel="icon" type="image/svg+xml" href="icon.svg" />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@500;600&family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="styles.css" />
+</head>
+<body>
+  <!-- Subtle Christmas snow layer (toggleable in Settings) -->
+  <div id="snow-layer" class="snow-layer" aria-hidden="true"></div>
+
+  <!-- PIN Lock Screen -->
+  <div id="lock-screen" class="lock-screen">
+    <div class="lock-card">
+      <div class="lock-badge">VV CATERING</div>
+      <h1 class="lock-title">Order Manager</h1>
+      <p class="lock-subtitle" id="lock-event-label">Christmas 2026 Special • 25-12-2026</p>
+      <div class="festive-line" aria-hidden="true"></div>
+
+      <form id="pin-form" autocomplete="off">
+        <label class="sr-only" for="pin-input">Enter Team PIN</label>
+        <input
+          id="pin-input"
+          class="pin-input"
+          type="password"
+          inputmode="numeric"
+          maxlength="12"
+          placeholder="Enter Team PIN"
+          autocomplete="current-password"
+          required
+        />
+        <label class="remember-row">
+          <input id="remember-device" type="checkbox" checked />
+          <span>Keep unlocked on this phone</span>
+        </label>
+        <p id="pin-error" class="pin-error" role="alert"></p>
+        <button id="pin-submit" type="submit" class="btn btn-gold btn-full">
+          Unlock Orders
+        </button>
+      </form>
+
+      <p class="lock-foot">
+        Marmakottam, Kanjiramkulam • Pickup Only
+      </p>
+    </div>
+  </div>
+
+  <!-- Main App Shell -->
+  <div id="app" class="app hidden">
+    <div class="festive-top-bar" aria-hidden="true"></div>
+
+    <header class="app-header">
+      <div class="header-left">
+        <div class="brand-row">
+          <img src="icon.svg" alt="" class="brand-icon" width="32" height="32" />
+          <div>
+            <h1 class="brand-title">VV Catering</h1>
+            <p class="brand-meta" id="header-event-meta">Christmas 2026 Special • 25-12-2026</p>
+          </div>
+        </div>
+      </div>
+
+      <div class="header-right">
+        <button id="sync-badge" class="sync-badge" type="button" title="View Cloud Sync & Backup">
+          <span class="dot"></span>
+          <span id="sync-badge-text">Offline</span>
+        </button>
+        <button id="btn-open-settings" class="icon-btn" type="button" aria-label="Settings" title="Settings">
+          <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9c.26.604.852.997 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>
+        </button>
+      </div>
+    </header>
+
+    <main class="container">
+      <!-- Live Payment & Order Summary -->
+      <section class="stats-grid" aria-label="Order & Payment Summary">
+        <div class="stat-card">
+          <span class="stat-label">Active Orders</span>
+          <strong class="stat-value" id="stat-orders">0</strong>
+          <span class="stat-sub" id="stat-orders-sub">0 ready • 0 done</span>
+        </div>
+        <div class="stat-card stat-emerald">
+          <span class="stat-label">Cash Collected</span>
+          <strong class="stat-value mono" id="stat-cash">₹0</strong>
+          <span class="stat-sub">Counter / handover</span>
+        </div>
+        <div class="stat-card stat-blue">
+          <span class="stat-label">UPI Collected</span>
+          <strong class="stat-value mono" id="stat-upi">₹0</strong>
+          <span class="stat-sub">GPay / PhonePe</span>
+        </div>
+        <div class="stat-card stat-crimson">
+          <span class="stat-label">Balance Due</span>
+          <strong class="stat-value mono" id="stat-balance">₹0</strong>
+          <span class="stat-sub" id="stat-total-sales">Total sales: ₹0</span>
+        </div>
+      </section>
+
+      <!-- Live Kitchen Prep Summary (KG Counter) -->
+      <section class="prep-card" aria-label="Kitchen Prep Totals">
+        <div class="prep-header">
+          <div>
+            <h2 class="prep-title">Kitchen Prep Totals</h2>
+            <p class="prep-sub" id="prep-container-est">Est. food-grade containers: 0</p>
+          </div>
+          <button id="btn-toggle-prep" class="btn-ghost-sm" type="button">Hide</button>
+        </div>
+        <div id="prep-grid" class="prep-grid"></div>
+      </section>
+
+      <!-- Search & Sort Toolbar -->
+      <section class="toolbar" aria-label="Search and Filters">
+        <div class="search-wrap">
+          <svg class="search-icon" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
+          <input id="search-input" type="search" placeholder="Search #VV-001, name, phone, item..." />
+        </div>
+        <select id="sort-select" class="select-compact" aria-label="Sort orders">
+          <option value="newest">Newest</option>
+          <option value="oldest">Oldest</option>
+          <option value="balance">Highest Balance</option>
+          <option value="name">Name A–Z</option>
+        </select>
+      </section>
+
+      <!-- Status Filter Chips -->
+      <div id="filter-chips" class="filter-chips" role="tablist" aria-label="Filter orders by status"></div>
+
+      <!-- Orders List -->
+      <section id="orders-list" class="orders-list" aria-live="polite"></section>
+
+      <!-- Empty State -->
+      <div id="empty-state" class="empty-state hidden">
+        <div class="empty-icon">✦</div>
+        <h3 id="empty-title">No orders yet</h3>
+        <p id="empty-desc">Tap <strong>+ New Order</strong> to log your first Christmas 2026 pickup order.</p>
+        <button id="btn-empty-new" class="btn btn-gold" type="button">+ New Order</button>
+      </div>
+    </main>
+
+    <!-- Floating Action Button -->
+    <button id="fab-new-order" class="fab" type="button" aria-label="New Order">
+      <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>
+      <span>New Order</span>
+    </button>
+  </div>
+
+  <!-- MODAL: New / Edit Order -->
+  <div id="order-modal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="order-modal-title">
+    <div class="modal-sheet">
+      <div class="modal-header">
+        <h2 id="order-modal-title">New Order</h2>
+        <button class="icon-btn" type="button" data-close="order-modal" aria-label="Close">✕</button>
+      </div>
+
+      <form id="order-form" class="modal-body">
+        <input type="hidden" id="order-edit-id" />
+
+        <!-- Quick WhatsApp Paste -->
+        <div class="quick-paste-box">
+          <div class="quick-paste-head">
+            <label for="quick-paste-input">Quick WhatsApp Order Paste</label>
+            <button id="btn-parse-paste" class="btn-chip-gold" type="button">Auto-Fill</button>
+          </div>
+          <textarea
+            id="quick-paste-input"
+            rows="2"
+            placeholder='Paste chat e.g. "Rahul 9876543210 2kg biriyani 1kg beef 500 adv upi"'
+          ></textarea>
+        </div>
+
+        <div class="form-row-2">
+          <div class="field">
+            <label for="order-phone">Phone Number <span class="opt">(optional)</span></label>
+            <input id="order-phone" type="tel" inputmode="tel" placeholder="e.g. 9876543210" />
+            <p id="phone-hint" class="field-hint"></p>
+          </div>
+          <div class="field">
+            <label for="order-name">Customer Name *</label>
+            <input id="order-name" type="text" placeholder="e.g. Rahul" required />
+          </div>
+        </div>
+
+        <!-- Menu Items -->
+        <div class="section-label-row">
+          <span>Menu Items</span>
+          <span class="muted-xs">Supports 0.5, 1, 1.5, custom</span>
+        </div>
+        <div id="order-menu-items" class="order-items-builder"></div>
+
+        <!-- Custom / One-Off Items -->
+        <div class="section-label-row mt-12">
+          <span>Custom / Extra Items</span>
+          <button id="btn-add-custom-item" class="btn-ghost-sm" type="button">+ Add Custom Item</button>
+        </div>
+        <div id="order-custom-items" class="custom-items-list"></div>
+
+        <!-- Totals Preview -->
+        <div class="totals-bar">
+          <div>
+            <span class="muted-xs">Order Total</span>
+            <strong id="form-total" class="mono">₹0</strong>
+          </div>
+          <div>
+            <span class="muted-xs">Balance Due</span>
+            <strong id="form-balance" class="mono text-gold">₹0</strong>
+          </div>
+        </div>
+
+        <div class="form-row-3">
+          <div class="field">
+            <label for="order-advance">Advance Paid (₹)</label>
+            <input id="order-advance" type="number" min="0" step="1" value="0" />
+          </div>
+          <div class="field">
+            <label for="order-pay-method">Payment Method</label>
+            <select id="order-pay-method">
+              <option value="unpaid">Unpaid</option>
+              <option value="cash">Cash</option>
+              <option value="upi">UPI (GPay/PhonePe)</option>
+            </select>
+          </div>
+          <div class="field">
+            <label for="order-status">Status</label>
+            <select id="order-status">
+              <option value="pending">Pending</option>
+              <option value="cooking">Cooking</option>
+              <option value="packed">Packed</option>
+              <option value="ready">Ready</option>
+              <option value="picked_up">Picked Up</option>
+              <option value="cancelled">Cancelled</option>
+            </select>
+          </div>
+        </div>
+
+        <div class="field">
+          <label for="order-notes">Packing / Special Notes <span class="opt">(optional)</span></label>
+          <input id="order-notes" type="text" placeholder="e.g. Less spicy, split into 2 × 1KG containers" />
+        </div>
+
+        <div class="modal-footer">
+          <button id="btn-delete-order" class="btn btn-danger hidden" type="button">Delete</button>
+          <div class="footer-right">
+            <button id="btn-save-and-wa" class="btn btn-whatsapp" type="button">Save & WhatsApp</button>
+            <button class="btn btn-gold" type="submit">Save Order</button>
+          </div>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- MODAL: Smart WhatsApp Message Composer -->
+  <div id="wa-modal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="wa-modal-title">
+    <div class="modal-sheet modal-compact">
+      <div class="modal-header">
+        <div>
+          <h2 id="wa-modal-title">WhatsApp Message</h2>
+          <p id="wa-recipient-info" class="modal-sub">Preparing message...</p>
+        </div>
+        <button class="icon-btn" type="button" data-close="wa-modal" aria-label="Close">✕</button>
+      </div>
+
+      <div class="modal-body">
+        <div id="wa-templates" class="template-pills"></div>
+
+        <div class="field mt-12">
+          <label for="wa-message-text">Message Preview (editable)</label>
+          <textarea id="wa-message-text" rows="8"></textarea>
+        </div>
+
+        <p id="wa-helper-note" class="field-hint"></p>
+
+        <div class="modal-footer wrap">
+          <button id="btn-wa-copy" class="btn btn-secondary" type="button">Copy Text</button>
+          <button id="btn-wa-choose-chat" class="btn btn-secondary" type="button">Choose Chat</button>
+          <button id="btn-wa-send" class="btn btn-whatsapp" type="button">Open WhatsApp</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- MODAL: Mark Paid Quick Selector -->
+  <div id="pay-modal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="pay-modal-title">
+    <div class="modal-sheet modal-narrow">
+      <div class="modal-header">
+        <h2 id="pay-modal-title">Mark Fully Paid</h2>
+        <button class="icon-btn" type="button" data-close="pay-modal" aria-label="Close">✕</button>
+      </div>
+      <div class="modal-body">
+        <p id="pay-modal-desc" class="muted-sm">Choose payment method to mark this order fully paid:</p>
+        <div class="pay-choice-grid mt-12">
+          <button id="btn-pay-cash" class="btn btn-pay-cash" type="button">Paid via Cash</button>
+          <button id="btn-pay-upi" class="btn btn-pay-upi" type="button">Paid via UPI</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- MODAL: Settings (Event, Menu, Payment Links, Cloud & Backup, Audit Log) -->
+  <div id="settings-modal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="settings-modal-title">
+    <div class="modal-sheet modal-wide">
+      <div class="modal-header">
+        <h2 id="settings-modal-title">Settings & Admin</h2>
+        <button class="icon-btn" type="button" data-close="settings-modal" aria-label="Close">✕</button>
+      </div>
+
+      <div class="settings-tabs" role="tablist">
+        <button class="tab-btn active" type="button" data-tab="tab-menu">Event & Menu</button>
+        <button class="tab-btn" type="button" data-tab="tab-payment">Payment & Links</button>
+        <button class="tab-btn" type="button" data-tab="tab-cloud">Cloud & Backup</button>
+        <button class="tab-btn" type="button" data-tab="tab-audit">Audit Log</button>
+      </div>
+
+      <div class="modal-body">
+        <!-- Tab 1: Event & Menu -->
+        <div id="tab-menu" class="tab-panel active">
+          <div class="form-row-2">
+            <div class="field">
+              <label for="set-event-title">Event Title</label>
+              <input id="set-event-title" type="text" />
+            </div>
+            <div class="field">
+              <label for="set-event-date">Event Date</label>
+              <input id="set-event-date" type="text" placeholder="25-12-2026" />
+            </div>
+          </div>
+
+          <div class="form-row-2">
+            <div class="field">
+              <label for="set-biz-location">Pickup Location</label>
+              <input id="set-biz-location" type="text" />
+            </div>
+            <div class="field">
+              <label for="set-biz-phones">Contact Numbers (comma separated)</label>
+              <input id="set-biz-phones" type="text" />
+            </div>
+          </div>
+
+          <div class="section-label-row mt-16">
+            <span>Menu Items (Add unlimited future items)</span>
+            <button id="btn-add-menu-item" class="btn-chip-gold" type="button">+ Add Item</button>
+          </div>
+          <div id="settings-menu-list" class="settings-menu-list"></div>
+
+          <div class="settings-toggle-row mt-16">
+            <div>
+              <strong>Festive Snow Animation</strong>
+              <p class="muted-xs">Subtle falling snowflakes in the dark theme</p>
+            </div>
+            <input id="toggle-snow" type="checkbox" class="switch-input" checked />
+          </div>
+
+          <div class="modal-footer mt-16">
+            <button id="btn-lock-app" class="btn btn-danger" type="button">Lock App</button>
+            <button id="btn-save-menu" class="btn btn-gold" type="button">Save Event & Menu</button>
+          </div>
+        </div>
+
+        <!-- Tab 2: Payment & Google Review Links -->
+        <div id="tab-payment" class="tab-panel">
+          <p class="muted-sm">
+            Used automatically inside your <strong>UPI Payment Request</strong> and <strong>Thank You + Google Review</strong> WhatsApp messages.
+          </p>
+          <div class="form-row-2 mt-12">
+            <div class="field">
+              <label for="set-upi-id">UPI ID (for payment link)</label>
+              <input id="set-upi-id" type="text" placeholder="e.g. name@okaxis or 8281857273@ybl" />
+            </div>
+            <div class="field">
+              <label for="set-upi-name">Payee Name</label>
+              <input id="set-upi-name" type="text" placeholder="VV Catering" />
+            </div>
+          </div>
+          <div class="field mt-12">
+            <label for="set-review-url">Google Review Link</label>
+            <input id="set-review-url" type="url" placeholder="https://g.page/r/.../review" />
+          </div>
+          <div class="preview-box mt-12">
+            <span class="muted-xs">Auto-generated UPI link preview (for ₹500 balance):</span>
+            <code id="upi-preview-link" class="mono">Set your UPI ID above to generate links</code>
+          </div>
+          <div class="modal-footer mt-16">
+            <button id="btn-save-payment-links" class="btn btn-gold" type="button">Save Payment & Review Links</button>
+          </div>
+        </div>
+
+        <!-- Tab 3: Cloud Sync & Backup -->
+        <div id="tab-cloud" class="tab-panel">
+          <div class="cloud-status-grid">
+            <div class="cloud-card">
+              <div class="cloud-card-head">
+                <strong>Firebase Firestore</strong>
+                <span id="fb-status-pill" class="pill pill-muted">Not configured</span>
+              </div>
+              <p class="muted-xs">Primary live multi-device database with offline cache.</p>
+            </div>
+            <div class="cloud-card">
+              <div class="cloud-card-head">
+                <strong>Google Sheets Mirror</strong>
+                <span id="gs-status-pill" class="pill pill-muted">Not configured</span>
+              </div>
+              <p class="muted-xs">Automatic row-by-row safety backup in your Sheet.</p>
+            </div>
+          </div>
+
+          <div class="field mt-16">
+            <label for="set-gs-url">Google Apps Script Web App URL</label>
+            <input id="set-gs-url" type="url" placeholder="https://script.google.com/macros/s/.../exec" />
+          </div>
+          <div class="field mt-12">
+            <label for="set-gs-pin">Sync Passcode (for Google Sheet verification)</label>
+            <input id="set-gs-pin" type="password" placeholder="Enter passcode to authenticate Sheet sync" />
+          </div>
+
+          <details class="details-box mt-12">
+            <summary>Firebase Web Config (JSON — Optional if already in config.js)</summary>
+            <div class="field mt-8">
+              <textarea id="set-fb-json" rows="5" placeholder='{"apiKey":"...","authDomain":"...","projectId":"...","appId":"..."}'></textarea>
+            </div>
+          </details>
+
+          <div class="btn-row-wrap mt-16">
+            <button id="btn-save-cloud" class="btn btn-gold" type="button">Save & Connect</button>
+            <button id="btn-sync-sheet" class="btn btn-secondary" type="button">Sync All to Sheet</button>
+            <button id="btn-pull-sheet" class="btn btn-secondary" type="button">Pull From Sheet</button>
+          </div>
+
+          <hr class="divider" />
+
+          <div class="section-label-row">
+            <span>Offline Backups (3rd Safety Layer)</span>
+          </div>
+          <div class="btn-row-wrap mt-8">
+            <button id="btn-export-csv" class="btn btn-secondary" type="button">Download CSV (Excel)</button>
+            <button id="btn-export-json" class="btn btn-secondary" type="button">Download JSON Backup</button>
+            <label class="btn btn-secondary file-btn">
+              Restore JSON
+              <input id="input-import-json" type="file" accept="application/json" hidden />
+            </label>
+          </div>
+
+          <hr class="divider" />
+          <div class="btn-row-wrap">
+            <button id="btn-load-demo" class="btn-ghost-sm" type="button">Load 2 Demo Orders</button>
+            <button id="btn-clear-all" class="btn-ghost-sm text-crimson" type="button">Clear Local Orders</button>
+          </div>
+        </div>
+
+        <!-- Tab 4: Audit Log -->
+        <div id="tab-audit" class="tab-panel">
+          <p class="muted-sm">Recent changes logged on this device and synced backups:</p>
+          <div id="audit-log-list" class="audit-log-list mt-12"></div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Toast / Action Notification -->
+  <div id="toast" class="toast hidden" role="status" aria-live="polite">
+    <span id="toast-text"></span>
+    <button id="toast-action" class="toast-action hidden" type="button"></button>
+  </div>
+
+  <script src="config.js"></script>
+  <script src="db.js"></script>
+  <script src="app.js"></script>
+</body>
+</html>
