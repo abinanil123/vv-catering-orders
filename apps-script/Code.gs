@@ -16,6 +16,7 @@
 
 const ORDERS_SHEET = "Orders";
 const AUDIT_SHEET = "AuditLog";
+const SETTINGS_SHEET = "Settings";
 const HEADERS = [
   "id",
   "code",
@@ -184,13 +185,31 @@ function doPost(e) {
       return jsonOut({ ok: true, count: body.orders.length, added: added, updated: updated });
     }
 
+    if (action === "saveSettings" && body.settings) {
+      const ssh = getOrCreateSheet(SETTINGS_SHEET, ["key", "valueJson", "updatedAt"]);
+      ssh.clearContents();
+      ssh.appendRow(["key", "valueJson", "updatedAt"]);
+      ssh.getRange(1, 1, 1, 3).setFontWeight("bold");
+      ssh.appendRow(["app_settings", JSON.stringify(body.settings), body.settings.updatedAt || new Date().toISOString()]);
+      return jsonOut({ ok: true });
+    }
+
     if (action === "list") {
       const data = sh.getDataRange().getValues();
       const orders = [];
       for (let i = 1; i < data.length; i++) {
         if (data[i][0]) orders.push(rowToOrder(data[i]));
       }
-      return jsonOut({ ok: true, orders: orders });
+      let settings = null;
+      const ss = SpreadsheetApp.getActiveSpreadsheet();
+      const ssh = ss.getSheetByName(SETTINGS_SHEET);
+      if (ssh) {
+        const sData = ssh.getDataRange().getValues();
+        if (sData.length >= 2 && sData[1][1]) {
+          try { settings = JSON.parse(sData[1][1]); } catch (e) {}
+        }
+      }
+      return jsonOut({ ok: true, orders: orders, settings: settings });
     }
 
     return jsonOut({ ok: false, error: "Unknown action" });
