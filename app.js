@@ -1477,7 +1477,16 @@
       if (!document.hidden && navigator.onLine && isUnlocked()) triggerRefresh(false);
     }, 25000);
 
-    if (isUnlocked()) showApp();
+    if (isUnlocked()) {
+      const cloud = DB.getCloudConfig();
+      if (cloud.gsUrl && !cloud.gsPin) {
+        // Pre-unlocked before Sheets was connected — prompt once for PIN so Sheet sync auto-configures.
+        localStorage.removeItem("vv_unlocked_v1");
+        sessionStorage.removeItem("vv_unlocked_v1");
+      } else {
+        showApp();
+      }
+    }
   }
 
   document.addEventListener("DOMContentLoaded", init);
